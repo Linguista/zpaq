@@ -1,0 +1,139 @@
+name: Build and release zpaq
+
+# zpaq 7.15 built for Linux (x86-64 and 64-bit ARM, static), macOS (Apple
+# silicon and Intel) and Windows (x86-64, MSVC with its static runtime).
+# Every program is tested: a folder archived, extracted again, and compared
+# with the folder. A tag 7.15-N publishes the programs as a release, each
+# archive with its sha256; a run started by hand only builds and tests them.
+
+on:
+  push:
+    tags:
+      - "7.15-*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: linux-x86_64
+            runner: ubuntu-latest
+            flags: "-static"
+          - name: linux-aarch64
+            runner: ubuntu-24.04-arm
+            flags: "-static -DNOJIT"
+          - name: macos-arm64
+            runner: macos-latest
+            flags: "-arch arm64 -DNOJIT"
+          - name: macos-x86_64
+            runner: macos-latest
+            flags: "-arch x86_64"
+          - name: windows-x86_64
+            runner: windows-latest
+            flags: ""
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up MSVC
+        if: startsWith(matrix.name, 'windows')
+        uses: ilammy/msvc-dev-cmd@v1
+
+      - name: Build (Linux and macOS)
+        if: "!startsWith(matrix.name, 'windows')"
+        shell: bash
+        run: |
+          set -euo pipefail
+          c++ -O3 -DNDEBUG -Dunix -pthread ${{ matrix.flags }} zpaq.cpp libzpaq.cpp -o zpaq
+          file zpaq
+
+      - name: Build (Windows)
+        if: startsWith(matrix.name, 'windows')
+        shell: cmd
+        run: cl /nologo /O2 /EHsc /MT /DNDEBUG zpaq.cpp libzpaq.cpp advapi32.lib /Fe:zpaq.exe
+
+      - name: Rosetta, to test the Intel build on Apple silicon
+        if: matrix.name == 'macos-x86_64'
+        run: /usr/bin/arch -x86_64 /usr/bin/true 2>/dev/null || sudo softwareupdate --install-rosetta --agree-to-license
+
+      - name: Test (archive a folder, extract it, compare)
+        shell: bash
+        run: |
+          set -euo pipefail
+          prog="$PWD/zpaq"
+          [ -f zpaq.exe ] && prog="$PWD/zpaq.exe"
+          run="$prog"
+          [ "${{ matrix.name }}" = "macos-x86_64" ] && run="/usr/bin/arch -x86_64 $prog"
+          $run | head -1
+          t="$RUNNER_TEMP/t"
+          rm -rf "$t"
+          mkdir -p "$t/in/sub" "$t/out"
+          cp zpaq.cpp libzpaq.cpp "$t/in/"
+          cp COPYING readme.txt "$t/in/sub/"
+          printf 'ñandú\n' > "$t/in/sub/utf8.txt"
+          cd "$t"
+          $run a test.zpaq in -m5
+          $run x test.zpaq -to out
+          diff -r in out/in
+          echo "identical"
+
+      - name: Package
+        shell: bash
+        run: |
+          set -euo pipefail
+          d="zpaq-7.15"
+          mkdir -p "$d/bin"
+          if [ -f zpaq.exe ]; then cp zpaq.exe "$d/bin/"; else cp zpaq "$d/bin/"; chmod 755 "$d/bin/zpaq"; fi
+          cp COPYING README.md "$d/"
+          echo "7.15 (${GITHUB_REF_NAME}, ${{ matrix.name }})" > "$d/VERSION"
+          if [ "${{ matrix.name }}" = "windows-x86_64" ]; then
+            7z a -tzip "zpaq-${{ matrix.name }}.zip" "$d" > /dev/null
+            out="zpaq-${{ matrix.name }}.zip"
+          else
+            tar -czf "zpaq-${{ matrix.name }}.tar.gz" "$d"
+            out="zpaq-${{ matrix.name }}.tar.gz"
+          fi
+          if command -v sha256sum > /dev/null; then sha256sum "$out" > "$out.sha256"; else shasum -a 256 "$out" > "$out.sha256"; fi
+          cat "$out.sha256"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zpaq-${{ matrix.name }}
+          path: |
+            zpaq-${{ matrix.name }}.*
+
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/7.15-')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: a
+          merge-multiple: true
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          ls -l a
+          {
+            echo "zpaq 7.15, unchanged source, built for:"
+            echo ""
+            echo "- Linux x86-64 and 64-bit ARM (static: any distribution)"
+            echo "- macOS Apple silicon and Intel"
+            echo "- Windows x86-64"
+            echo ""
+            echo "Each program was tested before publication: it archived a folder, extracted it again, and the result was identical. zpaq is public domain; COPYING, in each archive, carries the MIT notice of the part taken from libdivsufsort-lite."
+            echo ""
+            echo "sha256:"
+            echo '```text'
+            cat a/*.sha256
+            echo '```'
+          } > notes.md
+          gh release create "$GITHUB_REF_NAME" a/* --repo "$GITHUB_REPOSITORY" --title "zpaq $GITHUB_REF_NAME" --notes-file notes.md --latest
