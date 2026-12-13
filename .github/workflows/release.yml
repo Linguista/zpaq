@@ -3,7 +3,8 @@ name: Build and release zpaq
 # zpaq 7.15 built for Linux (x86-64 and 64-bit ARM, static), macOS (Apple
 # silicon and Intel) and Windows (x86-64, MSVC with its static runtime).
 # Every program is tested: a folder archived, extracted again, and compared
-# with the folder. A push to main that changes RELEASE publishes the
+# with the folder. A push to main that changes RELEASE (or this workflow)
+# publishes the
 # programs as a release tagged with what RELEASE says (7.15-N), each archive
 # with its sha256, unless that release exists already; a run started by hand
 # only builds and tests them.
@@ -14,6 +15,7 @@ on:
       - main
     paths:
       - RELEASE
+      - .github/workflows/release.yml
   workflow_dispatch:
 
 permissions:
@@ -73,7 +75,7 @@ jobs:
           [ -f zpaq.exe ] && prog="$PWD/zpaq.exe"
           run="$prog"
           [ "${{ matrix.name }}" = "macos-x86_64" ] && run="/usr/bin/arch -x86_64 $prog"
-          $run | head -1
+          { $run || true; } | head -1          # zpaq exits with 1 when it prints its usage
           t="$RUNNER_TEMP/t"
           rm -rf "$t"
           mkdir -p "$t/in/sub" "$t/out"
