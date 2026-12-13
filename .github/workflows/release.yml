@@ -3,13 +3,17 @@ name: Build and release zpaq
 # zpaq 7.15 built for Linux (x86-64 and 64-bit ARM, static), macOS (Apple
 # silicon and Intel) and Windows (x86-64, MSVC with its static runtime).
 # Every program is tested: a folder archived, extracted again, and compared
-# with the folder. A tag 7.15-N publishes the programs as a release, each
-# archive with its sha256; a run started by hand only builds and tests them.
+# with the folder. A push to main that changes RELEASE publishes the
+# programs as a release tagged with what RELEASE says (7.15-N), each archive
+# with its sha256, unless that release exists already; a run started by hand
+# only builds and tests them.
 
 on:
   push:
-    tags:
-      - "7.15-*"
+    branches:
+      - main
+    paths:
+      - RELEASE
   workflow_dispatch:
 
 permissions:
@@ -90,7 +94,7 @@ jobs:
           mkdir -p "$d/bin"
           if [ -f zpaq.exe ]; then cp zpaq.exe "$d/bin/"; else cp zpaq "$d/bin/"; chmod 755 "$d/bin/zpaq"; fi
           cp COPYING README.md "$d/"
-          echo "7.15 (${GITHUB_REF_NAME}, ${{ matrix.name }})" > "$d/VERSION"
+          echo "7.15 ($(tr -d '[:space:]' < RELEASE), ${{ matrix.name }})" > "$d/VERSION"
           if [ "${{ matrix.name }}" = "windows-x86_64" ]; then
             7z a -tzip "zpaq-${{ matrix.name }}.zip" "$d" > /dev/null
             out="zpaq-${{ matrix.name }}.zip"
@@ -109,9 +113,10 @@ jobs:
 
   release:
     needs: build
-    if: startsWith(github.ref, 'refs/tags/7.15-')
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           path: a
@@ -121,6 +126,12 @@ jobs:
           GH_TOKEN: ${{ secrets.RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
+          tag="$(tr -d '[:space:]' < RELEASE)"
+          case "$tag" in 7.15-[0-9]*) ;; *) echo "RELEASE must say 7.15-N, not: $tag"; exit 1 ;; esac
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            echo "release $tag exists already: nothing published"
+            exit 0
+          fi
           ls -l a
           {
             echo "zpaq 7.15, unchanged source, built for:"
@@ -136,4 +147,4 @@ jobs:
             cat a/*.sha256
             echo '```'
           } > notes.md
-          gh release create "$GITHUB_REF_NAME" a/* --repo "$GITHUB_REPOSITORY" --title "zpaq $GITHUB_REF_NAME" --notes-file notes.md --latest
+          gh release create "$tag" a/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "zpaq $tag" --notes-file notes.md --latest

@@ -58,3 +58,6 @@ libdivsufsort-lite is under the MIT license, whose notice `COPYING` carries.
 
 The releases are tagged `7.15-N`: zpaq 7.15, published for the Nth time.
 The source does not change between releases; only how it is built does.
+A release is made by changing `RELEASE` to the next tag on main: the
+workflow builds and tests every program, then creates the tag and the
+release.
