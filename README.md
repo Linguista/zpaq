@@ -1,10 +1,6 @@
 # zpaq 7.15
 
-zpaq is Matt Mahoney's journaling archiver. It compresses well, keeps every
-version of what is added to an archive, and checks what it extracts.
-Version 7.15, of 2016-08-17, is its last release. Few systems ship it, so
-this repository keeps it, unchanged, and publishes ready-built programs of
-it for the systems that need one.
+zpaq is Matt Mahoney's journaling archiver. It compresses extremely well, keeps every version of what is added to an archive, and checks what it extracts. Version 7.15, of 2016-08-17, is its last release. Few systems ship it, so this repository keeps it, unchanged, and publishes ready-built programs of it for the systems that need one.
 
 MageSuite's ControlMage uses it to archive each stage of a corpus once
 nothing later reads it (`controlmage_archive_stage.py`). ControlMage's
