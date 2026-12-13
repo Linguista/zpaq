@@ -4,10 +4,9 @@ name: Build and release zpaq
 # silicon and Intel) and Windows (x86-64, MSVC with its static runtime).
 # Every program is tested: a folder archived, extracted again, and compared
 # with the folder. A push to main that changes RELEASE (or this workflow)
-# publishes the
-# programs as a release tagged with what RELEASE says (7.15-N), each archive
-# with its sha256, unless that release exists already; a run started by hand
-# only builds and tests them.
+# publishes the programs as a release tagged with what RELEASE says
+# (7.15-N), each archive with its sha256, unless that release exists
+# already; a run started by hand only builds and tests them.
 
 on:
   push:
